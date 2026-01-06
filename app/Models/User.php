@@ -45,4 +45,20 @@ class User extends Authenticatable
             'password' => 'hashed',
         ];
     }
+
+    /**
+     * 获取用户的 OAuth 账户
+     */
+    public function oauthAccounts()
+    {
+        return $this->hasMany(OAuthAccount::class);
+    }
+
+    /**
+     * 获取主要的 OAuth 账户（第一个）
+     */
+    public function oauthAccount()
+    {
+        return $this->hasOne(OAuthAccount::class)->latest();
+    }
 }

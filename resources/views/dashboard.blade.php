@@ -178,19 +178,19 @@
             <div class="user-icon">👤</div>
             <div class="user-info">
                 <div class="info-row">
-                    <strong>用户 ID:</strong> {{ $user['sub'] }}
+                    <strong>用户 ID:</strong> {{ $user->oauthAccount->provider_user_id ?? $user->id }}
                 </div>
                 <div class="info-row">
-                    <strong>姓名:</strong> {{ $user['name'] }}
+                    <strong>姓名:</strong> {{ $user->name }}
                 </div>
                 <div class="info-row">
-                    <strong>邮箱:</strong> {{ $user['email'] }}
-                    @if($user['email_verified'])
+                    <strong>邮箱:</strong> {{ $user->email }}
+                    @if($user->email_verified_at)
                         <span class="success-badge">✓ 已验证</span>
                     @endif
                 </div>
                 <div class="info-row">
-                    <strong>最后更新:</strong> {{ date('Y-m-d H:i:s', $user['updated_at']) }}
+                    <strong>最后更新:</strong> {{ $user->updated_at->format('Y-m-d H:i:s') }}
                 </div>
             </div>
         </div>

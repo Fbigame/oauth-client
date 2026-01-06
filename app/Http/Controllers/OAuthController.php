@@ -6,6 +6,8 @@ use Illuminate\Http\Request;
 use GuzzleHttp\Client;
 use GuzzleHttp\Exception\GuzzleException;
 use Illuminate\Support\Facades\Log;
+use App\Models\User;
+use App\Models\OAuthAccount;
 
 class OAuthController extends Controller
 {
@@ -89,25 +91,78 @@ class OAuthController extends Controller
 
             $tokenData = json_decode($response->getBody(), true);
 
-            // 保存令牌到 session
+            // 获取用户信息
+            $userInfoResponse = $client->get($this->serverUrl . '/oauth/userinfo', [
+                'headers' => [
+                    'Authorization' => 'Bearer ' . $tokenData['access_token'],
+                    'Accept' => 'application/json',
+                ],
+            ]);
+
+            $userInfo = json_decode($userInfoResponse->getBody(), true);
+
+            // 查找或创建 OAuth 账户
+            $oauthAccount = OAuthAccount::where('provider', 'oauth-server')
+                ->where('provider_user_id', $userInfo['sub'])
+                ->first();
+
+            if ($oauthAccount) {
+                // 更新现有账户的令牌
+                $oauthAccount->update([
+                    'access_token' => $tokenData['access_token'],
+                    'refresh_token' => $tokenData['refresh_token'] ?? null,
+                    'token_expires_at' => now()->addSeconds($tokenData['expires_in'] ?? 3600),
+                ]);
+                
+                // 同步更新用户基本信息
+                $oauthAccount->user->update([
+                    'name' => $userInfo['name'],
+                    'email' => $userInfo['email'],
+                    'email_verified_at' => $userInfo['email_verified'] ? now() : $oauthAccount->user->email_verified_at,
+                ]);
+                
+                $user = $oauthAccount->user;
+            } else {
+                // 创建新用户
+                $user = User::create([
+                    'name' => $userInfo['name'],
+                    'email' => $userInfo['email'],
+                    'email_verified_at' => $userInfo['email_verified'] ? now() : null,
+                    'password' => bcrypt(bin2hex(random_bytes(16))), // 随机密码，OAuth 用户不需要密码登录
+                ]);
+
+                // 创建 OAuth 账户关联
+                OAuthAccount::create([
+                    'user_id' => $user->id,
+                    'provider' => 'oauth-server',
+                    'provider_user_id' => $userInfo['sub'],
+                    'access_token' => $tokenData['access_token'],
+                    'refresh_token' => $tokenData['refresh_token'] ?? null,
+                    'token_expires_at' => now()->addSeconds($tokenData['expires_in'] ?? 3600),
+                ]);
+            }
+
+            // 保存用户 ID 和令牌到 session
             session([
+                'user_id' => $user->id,
                 'access_token' => $tokenData['access_token'],
                 'refresh_token' => $tokenData['refresh_token'] ?? null,
                 'expires_in' => $tokenData['expires_in'] ?? 0,
                 'token_created_at' => time(),
             ]);
 
-            Log::info('Token obtained successfully', [
-                'has_access_token' => !empty($tokenData['access_token']),
-                'has_refresh_token' => !empty($tokenData['refresh_token'])
+            Log::info('User synchronized', [
+                'user_id' => $user->id,
+                'provider_user_id' => $userInfo['sub'],
+                'email' => $user->email
             ]);
 
-            // 清除 state cookie 并获取用户信息
+            // 清除 state cookie 并跳转
             return redirect('/dashboard')->cookie('oauth_state', '', -1);
 
         } catch (GuzzleException $e) {
-            Log::error('OAuth token exchange failed: ' . $e->getMessage());
-            return redirect('/')->with('error', 'Failed to obtain access token');
+            Log::error('OAuth authentication failed: ' . $e->getMessage());
+            return redirect('/')->with('error', 'Failed to complete authentication');
         }
     }
 
